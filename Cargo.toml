@@ -1,0 +1,11 @@
+[package]
+name = "wasmtime-inline-memory-usage"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# nearcore uses version 36 it is the same with the latest version (44)
+wasmtime = { version = "44", default-features = false, features = [
+    "cranelift",
+    "pooling-allocator",
+] }

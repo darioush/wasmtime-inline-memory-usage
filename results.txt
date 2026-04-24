@@ -1,0 +1,4 @@
+WASM=./defuse.wasm              INLINING=false took 1.29s, VmRSS    5MB ->   34MB (increased by 29MB)
+WASM=./defuse.instrumented.wasm INLINING=false took 5.32s, VmRSS    9MB ->  135MB (increased by 126MB)
+WASM=./defuse.wasm              INLINING=true took 1.36s, VmRSS    5MB ->  152MB (increased by 147MB)
+WASM=./defuse.instrumented.wasm INLINING=true took 5.66s, VmRSS    9MB ->  690MB (increased by 681MB)
