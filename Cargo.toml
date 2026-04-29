@@ -1,0 +1,3 @@
+[workspace]
+members = ["bin32", "bin36", "bin44"]
+resolver = "2"

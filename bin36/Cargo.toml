@@ -1,0 +1,18 @@
+[package]
+name = "repro36"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "repro36"
+path = "../shared/main.rs"
+
+[features]
+default = ["inlining"]
+inlining = []
+
+[dependencies]
+wasmtime = { version = "36", default-features = false, features = [
+    "cranelift",
+    "pooling-allocator",
+] }

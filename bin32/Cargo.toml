@@ -1,0 +1,19 @@
+[package]
+name = "repro32"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "repro32"
+path = "../shared/main.rs"
+
+[features]
+default = ["single_pass"]
+single_pass = []
+# inlining not available in wasmtime 32 (no Config::compiler_inlining)
+
+[dependencies]
+wasmtime = { version = "32", default-features = false, features = [
+    "cranelift",
+    "pooling-allocator",
+] }

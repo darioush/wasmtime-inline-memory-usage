@@ -1,0 +1,19 @@
+[package]
+name = "repro44"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "repro44"
+path = "../shared/main.rs"
+
+[features]
+default = ["single_pass", "inlining"]
+single_pass = []
+inlining = []
+
+[dependencies]
+wasmtime = { version = "44", default-features = false, features = [
+    "cranelift",
+    "pooling-allocator",
+] }
