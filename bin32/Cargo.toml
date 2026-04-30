@@ -15,5 +15,8 @@ single_pass = []
 [dependencies]
 wasmtime = { version = "32", default-features = false, features = [
     "cranelift",
+    "call-hook",
+    "parallel-compilation",
     "pooling-allocator",
+    "runtime",
 ] }
