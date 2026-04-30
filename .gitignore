@@ -1,3 +1,11 @@
 /target
-results*.txt
+/analysis_other
 defuse*.wasm
+results*.txt
+*.csv
+*.csv.bak*
+analysis/__pycache__/
+analysis/*.wat
+analysis/*.stats.txt
+analysis/all_stats.txt
+analysis/variants*/

@@ -15,10 +15,19 @@ const MAX_MEMORY_PAGES: u32 = 2048;
 const VERSION_TAG: &str = env!("CARGO_PKG_NAME");
 
 fn main() {
-    let wasm_path = std::env::var("WASM")
-        .ok()
-        .unwrap_or_else(|| "./defuse.instrumented.wasm".to_owned());
-    let wasm = std::fs::read(&wasm_path).expect("wasm should exist");
+    // WASMS=path1,path2,... runs in parallel (one thread per path, fresh engine each).
+    // WASM=path is the legacy single-path mode (still does REPEATS in-process).
+    let wasms_var = std::env::var("WASMS").ok();
+    let wasm_paths: Vec<String> = if let Some(s) = wasms_var.as_deref() {
+        s.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect()
+    } else {
+        vec![
+            std::env::var("WASM")
+                .ok()
+                .unwrap_or_else(|| "./defuse.instrumented.wasm".to_owned()),
+        ]
+    };
+    let parallelism = wasm_paths.len();
     let inlining = std::env::var("INLINING").map(|s| s == "1").unwrap_or(true);
     let opt_level_str = std::env::var("OPT_LEVEL").unwrap_or_else(|_| "none".to_owned());
     let opt_level = match opt_level_str.as_str() {
@@ -27,8 +36,7 @@ fn main() {
         "speed_and_size" => OptLevel::SpeedAndSize,
         other => panic!("unknown OPT_LEVEL={other}"),
     };
-    let regalloc_str =
-        std::env::var("REGALLOC").unwrap_or_else(|_| "backtracking".to_owned());
+    let regalloc_str = std::env::var("REGALLOC").unwrap_or_else(|_| "backtracking".to_owned());
     let regalloc = match regalloc_str.as_str() {
         "backtracking" => RegallocAlgorithm::Backtracking,
         #[cfg(feature = "single_pass")]
@@ -40,19 +48,72 @@ fn main() {
         other => panic!("unknown REGALLOC={other}"),
     };
 
-    let engine = build_engine(inlining, opt_level, regalloc);
+    let repeats: u32 =
+        std::env::var("REPEATS").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    assert!(repeats >= 1, "REPEATS must be >= 1");
 
+    if parallelism > 1 {
+        let before = rss_mb();
+        let wall_start = std::time::Instant::now();
+        let handles: Vec<_> = wasm_paths
+            .iter()
+            .cloned()
+            .map(|path| {
+                std::thread::spawn(move || {
+                    let wasm = std::fs::read(&path).expect("wasm should exist");
+                    let engine = build_engine(inlining, opt_level, regalloc);
+                    let t = std::time::Instant::now();
+                    let out = engine.precompile_module(&wasm).unwrap();
+                    let dur = t.elapsed();
+                    drop(engine);
+                    (path, dur, out.len())
+                })
+            })
+            .collect();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let wall = wall_start.elapsed();
+        let max_rss = rss_mb();
+        let diff = max_rss - before;
+        let max_thread = results.iter().map(|(_, d, _)| *d).max().unwrap();
+        let sum_thread: std::time::Duration = results.iter().map(|(_, d, _)| *d).sum();
+        let cwasm_total: usize = results.iter().map(|(_, _, b)| *b).sum();
+        for (path, dur, bytes) in &results {
+            println!(
+                "[{VERSION_TAG}]   thread WASM={path:<40} took {dur:#.2?}, cwasm={bytes}B"
+            );
+        }
+        println!(
+            "[{VERSION_TAG}] PARALLEL={parallelism} INLINING={inlining} OPT={opt_level_str:<14} REGALLOC={regalloc_str:<13} wall={wall:#.2?} max_thread={max_thread:#.2?} sum_thread={sum_thread:#.2?}, RSS {before:>4}MB -> {max_rss:>4}MB (+{diff}MB), cwasm_total={cwasm_total}B"
+        );
+        return;
+    }
+
+    let wasm_path = &wasm_paths[0];
+    let wasm = std::fs::read(wasm_path).expect("wasm should exist");
     let before = rss_mb();
-    let t = std::time::Instant::now();
-
-    engine.precompile_module(&wasm).unwrap();
-
-    let duration = t.elapsed();
-    let after = rss_mb();
-    let diff = after - before;
+    let mut min_dur = std::time::Duration::MAX;
+    let mut max_rss = before;
+    let mut last_bytes: usize = 0;
+    for _ in 0..repeats {
+        // Fresh engine each iteration so we measure cold-compile, not amortized state.
+        let engine = build_engine(inlining, opt_level, regalloc);
+        let t = std::time::Instant::now();
+        let out = engine.precompile_module(&wasm).unwrap();
+        let dur = t.elapsed();
+        if dur < min_dur {
+            min_dur = dur;
+        }
+        last_bytes = out.len();
+        let rss = rss_mb();
+        if rss > max_rss {
+            max_rss = rss;
+        }
+        drop(engine);
+    }
+    let diff = max_rss - before;
 
     println!(
-        "[{VERSION_TAG}] WASM={wasm_path:<40} INLINING={inlining} OPT={opt_level_str:<14} REGALLOC={regalloc_str:<13} took {duration:#.2?}, RSS {before:>4}MB -> {after:>4}MB (+{diff}MB)"
+        "[{VERSION_TAG}] WASM={wasm_path:<40} INLINING={inlining} OPT={opt_level_str:<14} REGALLOC={regalloc_str:<13} REPEATS={repeats} took {min_dur:#.2?}, RSS {before:>4}MB -> {max_rss:>4}MB (+{diff}MB), cwasm={last_bytes}B"
     )
 }
 
