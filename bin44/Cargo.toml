@@ -15,6 +15,7 @@ inlining = []
 [dependencies]
 wasmtime = { version = "44", default-features = false, features = [
     "cranelift",
+    "winch",
     "call-hook",
     "parallel-compilation",
     "pooling-allocator",

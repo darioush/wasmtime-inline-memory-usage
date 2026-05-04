@@ -118,6 +118,7 @@ fn main() {
 }
 
 fn build_engine(inlining: bool, opt: OptLevel, regalloc: RegallocAlgorithm) -> Engine {
+    let use_winch = std::env::var("STRATEGY").as_deref() == Ok("winch");
     let max_memory_size =
         usize::try_from(MAX_MEMORY_PAGES).unwrap().checked_mul(GUEST_PAGE_SIZE).unwrap();
     let max_tables_per_contract = DEFAULT_MAX_TABLES_PER_MODULE;
@@ -145,9 +146,6 @@ fn build_engine(inlining: bool, opt: OptLevel, regalloc: RegallocAlgorithm) -> E
         .generate_address_map(false)
         .memory_init_cow(true)
         .max_wasm_stack(1024 * 1024 * 1024)
-        .strategy(Strategy::Cranelift)
-        .cranelift_opt_level(opt)
-        .cranelift_regalloc_algorithm(regalloc)
         .signals_based_traps(true)
         .force_memory_init_memfd(true)
         .memory_guaranteed_dense_image_size(0)
@@ -155,13 +153,28 @@ fn build_engine(inlining: bool, opt: OptLevel, regalloc: RegallocAlgorithm) -> E
         .memory_guard_size(0)
         .memory_may_move(false)
         .memory_reservation(max_memory_size.try_into().unwrap_or(u64::MAX))
-        .memory_reservation_for_growth(0)
-        .cranelift_nan_canonicalization(true)
-        .wasm_wide_arithmetic(true);
-    #[cfg(feature = "inlining")]
-    cfg.compiler_inlining(inlining);
-    #[cfg(not(feature = "inlining"))]
-    let _ = inlining;
+        .memory_reservation_for_growth(0);
+    if use_winch {
+        cfg.strategy(Strategy::Winch);
+        // Winch is a baseline compiler — skip cranelift-only knobs
+        // (opt level, regalloc, nan canonicalization, inlining).
+        // wasm_wide_arithmetic is supported by Winch on x86_64 only;
+        // aarch64 Winch panics if it's enabled.
+        if cfg!(target_arch = "x86_64") {
+            cfg.wasm_wide_arithmetic(true);
+        }
+        let _ = (opt, regalloc, inlining);
+    } else {
+        cfg.strategy(Strategy::Cranelift)
+            .wasm_wide_arithmetic(true)
+            .cranelift_opt_level(opt)
+            .cranelift_regalloc_algorithm(regalloc)
+            .cranelift_nan_canonicalization(true);
+        #[cfg(feature = "inlining")]
+        cfg.compiler_inlining(inlining);
+        #[cfg(not(feature = "inlining"))]
+        let _ = inlining;
+    }
 
     Engine::new(&cfg).expect("failed to construct Wasmtime engine")
 }
